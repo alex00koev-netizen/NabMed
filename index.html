@@ -1,0 +1,97 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NabMed</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#d4b6ee">
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#f6f7fd;color:#26264a}
+header{background:linear-gradient(90deg,#d4b6ee 0 20%,#b7b8ec 0 40%,#aecfee 0 60%,#a0e6ea 0 80%,#9beedc 0);padding:14px;position:sticky;top:0}
+h1{margin:0 0 8px;font-size:26px}main{padding:12px 12px 90px;max-width:640px;margin:auto}
+input,select,textarea{width:100%;font:inherit;padding:11px;border:1px solid #b7b8ec;border-radius:10px;background:#fff;color:inherit}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:11px 14px;background:#b7b8ec;color:#26264a}
+.tags{display:flex;gap:6px;overflow-x:auto;padding-top:8px}.tags button{background:#fff;white-space:nowrap;padding:6px 10px}.tags .on{background:#26264a;color:#fff}
+.item{display:block;width:100%;text-align:left;background:#fff;margin-bottom:8px;border-left:8px solid #9beedc}.item small{display:block;font-weight:400}
+.item.warn{border-color:#f2c46d}.item.stop{border-color:#d9536f}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;padding:8px;background:#fff}nav button{flex:1;padding:12px 4px;background:#aecfee}
+dialog{width:min(600px,94vw);max-height:90vh;border:0;border-radius:16px;padding:16px;color:inherit}
+dt{font-weight:700;margin-top:10px}dd{margin:0}.row{display:flex;gap:6px;margin-top:10px}.row>*{flex:1}label{display:block;margin-top:8px}
+.st{font-weight:700}.stop .st{color:#b02a47}
+</style></head><body>
+<header><h1>NabMed</h1><input id="q" type="search" placeholder="Препарат, вещество, #тег, когда принимать"><div class="tags" id="tags"></div></header>
+<main id="list"></main>
+<nav><button id="add">Добавить</button><button id="pdf">PDF-список</button><button id="sync">Обмен</button><button id="cfg">Настройки</button></nav>
+<dialog id="dlg"></dialog>
+<script>
+const $=s=>document.querySelector(s),N='Название',S='Действующее вещество',T='Хэштеги',W='Когда принимать',M='Начальный остаток',E='Годен до',MX='Макс. штук за 24 ч';
+const FIELDS=['ID',N,S,'Форма и дозировка',T,W,'Разовая доза','Интервал',MX,'Как принимать / курс','Противопоказания','Не сочетать с',M,E];
+const load=(k,d)=>{try{return JSON.parse(localStorage[k])}catch{return d}};
+let db=load('nm',{drugs:[],log:[],newDrugs:[]}),cfg=load('nmcfg',{url:'',token:''}),tag='',busy=false;
+const save=()=>localStorage.nm=JSON.stringify(db);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const logs=d=>db.log.filter(l=>l.name===d[N]);
+const stock=d=>d[M]===''||d[M]==null?null:logs(d).reduce((a,l)=>a+(l.act==='Пополнил'?1:-1)*l.qty,+d[M]);
+const day=d=>logs(d).filter(l=>l.act==='Принял'&&Date.now()-new Date(l.time)<864e5).reduce((a,l)=>a+ +l.qty,0);
+const para=d=>/парацетамол/i.test(d[S])?(/180/.test(d[S])?180:500):0;
+function status(d,add=0){
+ const today=new Date().toLocaleDateString('sv'),taken=db.drugs.filter(x=>x[S]===d[S]).reduce((a,x)=>a+day(x),0)+add,s=stock(d);
+ if(d[E]&&d[E]<today)return['stop','Просрочено'];
+ if(para(d)&&db.drugs.reduce((a,x)=>a+day(x)*para(x),0)+(add||1)*para(d)>4000)return['stop','Стоп: лимит парацетамола'];
+ if(+d[MX]&&(add?taken>+d[MX]:taken>=+d[MX]))return['stop','Стоп: лимит за 24 часа'];
+ if(s===null)return['warn','Остаток не указан'];
+ if(s<=0)return['stop','Закончилось'];
+ if(+d[MX]&&s<=5)return['warn','Заканчивается'];
+ return['','В наличии']}
+function render(){
+ const all=[...new Set(db.drugs.flatMap(d=>String(d[T]||'').split(/\s+/).filter(Boolean)))].sort();
+ $('#tags').innerHTML=all.map(t=>`<button class="${t===tag?'on':''}">${esc(t)}</button>`).join('');
+ const words=$('#q').value.toLowerCase().split(/\s+/).filter(Boolean);
+ const found=db.drugs.filter(d=>{const h=[d[N],d[S],d[T],d[W]].join(' ').toLowerCase();return words.every(w=>h.includes(w))&&(!tag||String(d[T]).split(/\s+/).includes(tag))});
+ $('#list').innerHTML=found.map(d=>{const[c,t]=status(d);return`<button class="item ${c}" data-id="${esc(d.ID)}">${esc(d[N])}<small>${esc(d[W])}</small><small><span class="st">${t}</span>${stock(d)===null?'':', остаток '+stock(d)}</small></button>`}).join('')||'<p>Ничего не найдено. Измени запрос или нажми «Добавить».</p>'}
+const show=h=>{$('#dlg').innerHTML=h+'<div class="row"><button data-close>Закрыть</button></div>';if(!$('#dlg').open)$('#dlg').showModal()};
+function card(id){
+ const d=db.drugs.find(x=>String(x.ID)===id),[c,t]=status(d),last=logs(d).filter(l=>l.act==='Принял').map(l=>l.time).sort().pop();
+ show(`<h2>${esc(d[N])}</h2><p class="${c}"><span class="st">${t}</span><br>Остаток: ${stock(d)??'?'}<br>Принято за 24 часа: ${day(d)}<br>Последний приём: ${last?new Date(last).toLocaleString('ru'):'нет записей'}</p>
+ <label>Количество<input id="qty" type="number" min="1" value="1" inputmode="numeric"></label><div class="row">${['Принял','Пополнил','Выбросил'].map(a=>`<button data-act="${a}" data-id="${esc(d.ID)}">${a}</button>`).join('')}</div>
+ <dl>${FIELDS.slice(2).map(f=>`<dt>${f}</dt><dd>${esc(d[f])||'—'}</dd>`).join('')}</dl>`)}
+function act(id,a){
+ const d=db.drugs.find(x=>String(x.ID)===id),qty=+$('#qty').value;if(!(qty>0))return alert('Укажи количество больше нуля');
+ if(a==='Принял'){const[c,t]=status(d,qty);if(!confirm(`${c==='stop'?'ВНИМАНИЕ. '+t+'\n\n':''}${d[N]}: ${qty}\nИнтервал: ${d['Интервал']}\nПротивопоказания: ${d['Противопоказания']}\nНе сочетать: ${d['Не сочетать с']}\n\nЗаписать приём?`))return}
+ db.log.push({op:crypto.randomUUID(),time:new Date().toISOString(),name:d[N],act:a,qty});save();card(id);render();sync(true)}
+async function sync(quiet){
+ if(!cfg.url){if(!quiet)alert('Сначала укажи ссылку и пароль в «Настройках»');return}
+ if(busy||!navigator.onLine){if(!quiet)alert('Нет связи или обмен уже идёт');return}
+ busy=true;const sentL=db.log.filter(l=>!l.synced),sentD=[...db.newDrugs];
+ try{const r=await(await fetch(cfg.url,{method:'POST',body:JSON.stringify({token:cfg.token,log:sentL,drugs:sentD})})).json();
+  if(r.error)throw Error(r.error);
+  const ops=new Set(r.log.map(l=>l.op)),ids=new Set(r.drugs.map(d=>String(d.ID)));
+  const restD=db.newDrugs.filter(d=>!ids.has(d.ID));
+  db={drugs:[...r.drugs,...restD],newDrugs:restD,log:[...r.log.map(l=>({...l,synced:true})),...db.log.filter(l=>!l.synced&&!ops.has(l.op))]};
+  save();render();if(!quiet)alert('Обмен выполнен')}
+ catch(e){if(!quiet)alert('Обмен не удался: '+e.message)}busy=false}
+function form(){show('<h2>Новый препарат</h2><form id="f">'+FIELDS.slice(1).map(f=>`<label>${f}<input name="${f}" ${f===N?'required':''} type="${f===E?'date':f===M||f===MX?'number':'text'}" min="0"></label>`).join('')+'<div class="row"><button>Сохранить препарат</button></div></form>')}
+function settings(){show(`<h2>Настройки обмена</h2><form id="s"><label>Ссылка Apps Script<input name="url" type="url" value="${esc(cfg.url)}"></label><label>Пароль<input name="token" type="password" value="${esc(cfg.token)}"></label><div class="row"><button>Сохранить настройки</button></div></form>`)}
+function pdf(){
+ const pages=[];let c,x,y;
+ const page=()=>{c=document.createElement('canvas');c.width=1240;c.height=1754;x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1240,1754);x.fillStyle='#000';y=90;pages.push(c)};
+ const line=(t,size=24,b='')=>{x.font=`${b} ${size}px sans-serif`;let s='';for(const w of t.split(' ')){if(x.measureText(s+w).width>1080&&s){x.fillText(s,80,y);y+=size*1.35;s=''}s+=w+' '}x.fillText(s,80,y);y+=size*1.35};
+ page();line('NabMed: список препаратов / Medicine list',34,'bold');line('Дата / Date: '+new Date().toLocaleDateString('ru'));y+=20;
+ db.drugs.filter(d=>stock(d)===null||stock(d)>0).forEach((d,i)=>{if(y>1560){page();x.font='24px sans-serif'}line(`${i+1}. ${d[N]}`,27,'bold');line(`Действующее вещество / Substance: ${d[S]||'—'}`);line(`Форма / Form: ${d['Форма и дозировка']||'—'}`);line(`Количество / Quantity: ${stock(d)??'не указано'}    Годен до / Expiry: ${d[E]||'—'}`);y+=14});
+ const enc=new TextEncoder(),parts=[],off=[];let len=0;
+ const put=v=>{const b=typeof v==='string'?enc.encode(v):v;parts.push(b);len+=b.length};
+ const obj=(n,head,bin)=>{off[n]=len;put(`${n} 0 obj\n${head}\n`);if(bin){put('stream\n');put(bin);put('\nendstream\n')}put('endobj\n')};
+ put('%PDF-1.4\n');obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,`<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_,i)=>3+i*3+' 0 R').join(' ')}]>>`);
+ pages.forEach((p,i)=>{const n=3+i*3,img=Uint8Array.from(atob(p.toDataURL('image/jpeg',.9).split(',')[1]),ch=>ch.charCodeAt(0)),draw='q 595 0 0 842 0 0 cm /I Do Q';
+  obj(n,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</I ${n+2} 0 R>>>>/Contents ${n+1} 0 R>>`);obj(n+1,`<</Length ${draw.length}>>`,draw);
+  obj(n+2,`<</Type/XObject/Subtype/Image/Width 1240/Height 1754/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${img.length}>>`,img)});
+ const xref=len;put(`xref\n0 ${off.length}\n0000000000 65535 f \n`+off.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<</Size ${off.length}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`);
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(parts,{type:'application/pdf'}));a.download='NabMed-list.pdf';a.click()}
+$('#q').oninput=render;
+$('#tags').onclick=e=>{if(e.target.tagName==='BUTTON'){tag=tag===e.target.textContent?'':e.target.textContent;render()}};
+$('#list').onclick=e=>{const b=e.target.closest('[data-id]');if(b)card(b.dataset.id)};
+$('#dlg').onclick=e=>{const b=e.target.closest('button');if(!b)return;if('close'in b.dataset)$('#dlg').close();else if(b.dataset.act)act(b.dataset.id,b.dataset.act)};
+$('#dlg').addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));
+ if(e.target.id==='s'){cfg=v;localStorage.nmcfg=JSON.stringify(v)}
+ else{if(db.drugs.some(d=>d[N]===v[N]))return alert('Такое название уже есть. Добавь, например, срок годности.');const d={ID:'N'+Date.now(),...v};db.drugs.push(d);db.newDrugs.push(d);save()}
+ $('#dlg').close();render();sync(true)});
+$('#add').onclick=form;$('#cfg').onclick=settings;$('#pdf').onclick=pdf;$('#sync').onclick=()=>sync(false);
+addEventListener('online',()=>sync(true));
+(async()=>{if(!db.drugs.length){try{db.drugs=await(await fetch('data.json')).json();save()}catch{}}render();sync(true)})();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
