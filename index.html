@@ -1,5 +1,5 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NabMed</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#d4b6ee">
+<title>NabMed</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#cfe3d6">
 <style>
 *{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#f6f7fd;color:#26264a}
 header{background:linear-gradient(90deg,#d4b6ee 0 20%,#b7b8ec 0 40%,#aecfee 0 60%,#a0e6ea 0 80%,#9beedc 0);padding:14px;position:sticky;top:0}
@@ -13,8 +13,23 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;padding:8px;back
 dialog{width:min(600px,94vw);max-height:90vh;border:0;border-radius:16px;padding:16px;color:inherit}
 dt{font-weight:700;margin-top:10px}dd{margin:0}.row{display:flex;gap:6px;margin-top:10px}.row>*{flex:1}label{display:block;margin-top:8px}
 .st{font-weight:700}.stop .st{color:#b02a47}
+
+/* дизайн под фото */
+body{background:#dcebe1 url(bg.jpg) center top/cover fixed;color:#1f3a31}
+#hero{height:52vh;min-height:300px;background:url(bg.jpg) center 27%/cover;display:flex;align-items:flex-end;padding:0 16px 14px}
+#hero h1{margin:0;font:700 44px Georgia,serif;color:#fff;background:#b8470c;padding:2px 16px;border-radius:14px}
+header{background:rgba(220,235,225,.96);padding:10px 12px}
+main{background:rgba(220,235,225,.88);min-height:60vh;max-width:none}
+main>*{max-width:640px;margin-left:auto;margin-right:auto}
+input,select,textarea{border-color:#8fbba6}
+button{background:#f59a52;color:#2b1608}
+.tags button{background:#fff}.tags .on{background:#1f5c48;color:#fff}
+.item{background:rgba(255,255,255,.95);border-left-color:#4f9b7d}.item.warn{border-left-color:#f08a2c}.item.stop{border-left-color:#c8322b}
+nav{background:#fff}nav button{background:#cfe6da}nav #add{background:#f59a52}
+dialog{background:#f4faf6}dialog::backdrop{background:rgba(20,45,35,.55)}
 </style></head><body>
-<header><h1>NabMed</h1><input id="q" type="search" placeholder="Препарат, вещество, #тег, когда принимать"><div class="tags" id="tags"></div></header>
+<div id="hero"><h1>NabMed</h1></div>
+<header><input id="q" type="search" placeholder="Препарат, действующее вещество, симптом, орган"><div class="tags" id="tags"></div></header>
 <main id="list"></main>
 <nav><button id="add">Добавить</button><button id="pdf">PDF-список</button><button id="sync">Обмен</button><button id="cfg">Настройки</button></nav>
 <dialog id="dlg"></dialog>
@@ -43,7 +58,7 @@ function render(){
  $('#tags').innerHTML=all.map(t=>`<button class="${t===tag?'on':''}">${esc(t)}</button>`).join('');
  const words=$('#q').value.toLowerCase().split(/\s+/).filter(Boolean);
  const found=db.drugs.filter(d=>{const h=[d[N],d[S],d[T],d[W]].join(' ').toLowerCase();return words.every(w=>h.includes(w))&&(!tag||String(d[T]).split(/\s+/).includes(tag))});
- $('#list').innerHTML=found.map(d=>{const[c,t]=status(d);return`<button class="item ${c}" data-id="${esc(d.ID)}">${esc(d[N])}<small>${esc(d[W])}</small><small><span class="st">${t}</span>${stock(d)===null?'':', остаток '+stock(d)}</small></button>`}).join('')||'<p>Ничего не найдено. Измени запрос или нажми «Добавить».</p>'}
+ $('#list').innerHTML=found.map(d=>{const[c,t]=status(d);return`<button class="item ${c}" data-id="${esc(d.ID)}">${esc(d[N])}<small>${esc(d[W])}</small><small><span class="st">${t}</span>${stock(d)===null?'':', остаток '+stock(d)}</small></button>`}).join('')||(db.drugs.length?'<p>Ничего не найдено. Измени запрос или нажми «Добавить».</p>':'<p>Список пуст. Укажи ссылку и пароль в «Настройках» и нажми «Обмен», чтобы загрузить препараты из таблицы.</p>')}
 const show=h=>{$('#dlg').innerHTML=h+'<div class="row"><button data-close>Закрыть</button></div>';if(!$('#dlg').open)$('#dlg').showModal()};
 function card(id){
  const d=db.drugs.find(x=>String(x.ID)===id),[c,t]=status(d),last=logs(d).filter(l=>l.act==='Принял').map(l=>l.time).sort().pop();
@@ -92,6 +107,7 @@ $('#dlg').addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEn
  $('#dlg').close();render();sync(true)});
 $('#add').onclick=form;$('#cfg').onclick=settings;$('#pdf').onclick=pdf;$('#sync').onclick=()=>sync(false);
 addEventListener('online',()=>sync(true));
-(async()=>{if(!db.drugs.length){try{db.drugs=await(await fetch('data.json')).json();save()}catch{}}render();sync(true)})();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(true)});
+(async()=>{render();sync(true)})();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
